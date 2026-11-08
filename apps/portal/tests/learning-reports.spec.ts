@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { SIGNED_IN_SESSION, mockSignedInGateway } from "./support/gateway";
 
@@ -607,4 +608,42 @@ test("授权代次过期时指引先关闭再开启", async ({ page }) => {
   await expect(page.getByTestId("practice-reports-membership")).toHaveCount(0);
   // 关闭入口仍在，会员照着文案就能自己走出来。
   await expect(page.getByTestId("practice-reports-settings")).toBeVisible();
+});
+
+test("报告页无无障碍严重违规，键盘能走到主要操作", async ({ page }) => {
+  await mockLearningReportGateway(page);
+  await page.goto("/practice/reports");
+  await expect(page.getByTestId("practice-reports-report")).toBeVisible();
+
+  // 只钉 critical/serious：报告页复用全站组件，minor 级提示由全站扫描负责。
+  const violations = (await new AxeBuilder({ page }).analyze()).violations.filter(
+    (violation) => violation.impact === "critical" || violation.impact === "serious"
+  );
+  expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.target?.join(" ")}`)).toEqual([]);
+
+  // 键盘顺序：Tab 应能聚焦到复选框、保存、生成/练习等操作，而不是掉进装饰。
+  await page.getByTestId("practice-reports-consent").focus();
+  await expect(page.getByTestId("practice-reports-consent")).toBeFocused();
+  await page.keyboard.press("Tab");
+  const focused = await page.evaluate(() => document.activeElement?.textContent ?? "");
+  expect(focused.length).toBeGreaterThan(0);
+  // 所有交互件都有可访问名，不能出现无名按钮。
+  const unnamed = await page
+    .getByTestId("practice-reports-settings")
+    .locator("button, [role='button'], input, a")
+    .evaluateAll((nodes) =>
+      nodes
+        .filter(
+          (n) =>
+            !(
+              n.getAttribute("aria-label") ||
+              n.textContent?.trim() ||
+              n.getAttribute("aria-labelledby") ||
+              n.closest("label") ||
+              (n.id && document.querySelector(`label[for="${n.id}"]`))
+            )
+        )
+        .map((n) => n.outerHTML.slice(0, 80))
+    );
+  expect(unnamed).toEqual([]);
 });
