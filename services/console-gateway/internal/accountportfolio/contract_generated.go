@@ -1,4 +1,4 @@
-// Code generated from account-portfolio.yaml (SHA256 89b3e39ca41355a0ea11d4803e4e498c94fcae6609fc704baca8a39281bf55b9); DO NOT EDIT.
+// Code generated from account-portfolio.yaml (SHA256 8a8ca983bc02f5883523cbadcea4d4e2e78bfa68a5b3174b51c9dc1bccead6a5); DO NOT EDIT.
 package accountportfolio
 
 const (
@@ -6,6 +6,8 @@ const (
 	MembershipGrantsPathTemplate        = "/api/v1/console/memberships/{user_id}/grants"
 	MembershipRevocationsPathTemplate   = "/api/v1/console/memberships/{user_id}/revocations"
 	PointAdjustmentsPath                = "/api/v1/console/points/adjustments"
+	OperationPathTemplate               = "/api/v1/console/operations/{operation}/{idempotency_key}"
+	TicketFactsPath                     = "/api/v1/console/tickets/facts"
 	TicketsPath                         = "/api/v1/console/tickets"
 	TicketPathTemplate                  = "/api/v1/console/tickets/{ticket_id}"
 	TicketRepliesPathTemplate           = "/api/v1/console/tickets/{ticket_id}/replies"

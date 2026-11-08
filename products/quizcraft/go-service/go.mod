@@ -1,6 +1,8 @@
 module henukit.dev/quizcraft
 
-go 1.26.9
+
+go 1.26.10
+
 
 require (
 	github.com/getkin/kin-openapi v0.144.0

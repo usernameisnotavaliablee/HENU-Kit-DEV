@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -30,6 +30,21 @@ function createCleanSourceCheckout() {
       encoding: "utf8",
     });
     assert.equal(applied.status, 0, applied.stderr);
+  }
+  // A staged addition is already in the patch. Only copy helpers still absent
+  // after applying it, so untracked and staged working trees both work.
+  const newHelpers = [
+    "scripts/ops/deploy-henukit-practice-scoped.py",
+    "scripts/ops/deploy-henukit-portal-successor.py",
+    "scripts/ops/deploy-henukit-account-membership.py",
+    "scripts/ops/deploy-henukit-stack-transition.py",
+    "scripts/ops/henukit-notice-url-transaction.py",
+  ].filter((path) => existsSync(join(repoRoot, path)) && !existsSync(join(checkout, path)));
+  for (const helper of newHelpers) {
+    copyFileSync(join(repoRoot, helper), join(checkout, helper));
+    execFileSync("git", ["add", helper], { cwd: checkout });
+  }
+  if (diff.byteLength > 0 || newHelpers.length > 0) {
     execFileSync(
       "git",
       [
@@ -86,7 +101,17 @@ test("the no-interpolate production contract removes every profiled crawler serv
   );
   const contract = JSON.parse(rendered);
   assert.equal(contract.services["getwork-mcp"], undefined);
-  assert.equal(contract.services["getwork-mcp-relay"].profiles, undefined);
+  assert.equal(contract.services["getwork-mcp-relay"], undefined);
+  assert.equal(contract.services["career-opportunities"].depends_on["getwork-mcp-relay"], undefined);
+  assert.equal(contract.services["career-opportunities"].depends_on["getwork-mcp"], undefined);
+  const rawEnvironment = contract.services["career-opportunities"].environment;
+  const environment = Array.isArray(rawEnvironment)
+    ? Object.fromEntries(rawEnvironment.map(line => {
+      const index = line.indexOf("=");
+      return [line.slice(0, index), line.slice(index + 1)];
+    }))
+    : rawEnvironment;
+  assert.equal(environment.CAREER_GETWORK_ENABLED, "${CAREER_GETWORK_ENABLED:-0}");
 });
 
 test("runtime binaries omit VCS metadata so unchanged materials remain rollback-compatible", () => {
@@ -213,7 +238,20 @@ test("the shared runtime packager produces the same fixed-SHA operator payload f
   for (const file of [
     "./RELEASE_SHA",
     "./bin/deploy-henukit-artifact.sh",
+    "./bin/deploy-henukit-food-scoped.py",
+    "./bin/deploy-henukit-practice-scoped.py",
+    "./bin/deploy-henukit-portal-successor.py",
+    "./bin/deploy-henukit-account-membership.py",
+    "./bin/deploy-henukit-stack-transition.py",
+    "./bin/henukit-notice-url-transaction.py",
+    "./migrations/quizcraft/000001_quizcraft_content.up.sql",
+    "./migrations/quizcraft/000001_quizcraft_content.down.sql",
     "./bin/watch-henukit-actions.sh",
+    "./bin/auto-deploy-henukit-actions.sh",
+    "./infra/systemd/henukit-actions-auto-deploy.service",
+    "./infra/systemd/henukit-actions-webhook-receiver.service",
+    "./infra/systemd/henukit-actions-webhook.path",
+    "./infra/systemd/henukit-actions-webhook.service",
     "./bin/adopt-henukit-degraded-baseline.sh",
     "./bin/rotate-henukit-release-signers.sh",
     "./bin/henukit-release-images.sh",
@@ -233,6 +271,8 @@ test("the shared runtime packager produces the same fixed-SHA operator payload f
     "./materials-runtime/bin/materials-oss-canary",
     "./materials-runtime/bin/materials-oss-release",
     "./materials-runtime/bin/library-activate-public-release",
+    "./materials-runtime/libexec/henukit-materials-control",
+    "./materials-runtime/libexec/resync-henukit-materials.mjs",
     "./materials-runtime/libexec/henukit-materials-activate",
     "./materials-runtime/libexec/activate-henukit-materials.mjs",
     "./materials-runtime/systemd/henukit-materials-webhook.service",

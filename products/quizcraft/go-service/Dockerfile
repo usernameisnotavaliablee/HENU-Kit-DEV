@@ -1,4 +1,6 @@
-FROM golang:1.26.9-alpine AS build
+
+FROM golang:1.26.10-alpine AS build
+
 ARG RELEASE_SHA=development
 WORKDIR /src
 COPY go.mod go.sum ./

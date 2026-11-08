@@ -20,6 +20,14 @@
 
 ## Current boundary
 
+Console command-result reads use the existing committed idempotency row bound
+to the signed client, actor, operation and original key. Only membership grant,
+membership revoke, point adjustment, ticket reply and ticket transition are
+queryable. A committed row reports its original successful result; absence is
+`unknown`, including work still uncommitted or a rolled-back rejection, and
+never proves non-execution or authorizes replay. No new command store,
+credential, payment operation or account initialization is introduced by reads.
+
 HC-167 establishes the owner read boundary. Portal Gateway forwards only the
 verified Portal Session user ID in a replay-protected signed request. Every
 read reconciles the user’s missing default rows transactionally and returns a
@@ -170,3 +178,9 @@ sorting boundary, expires after ten minutes, and uses Account Portfolio's
 independent cursor key. Portal forwards it only as an uninspected bounded
 query value; clients do not derive it from an identifier or timestamp.
 _Avoid_: Offset pagination, exposed audit identifier
+
+The QQ Bot has a separately keyed Membership Entitlement read boundary. It may
+read only whether its actor has lifetime membership; it cannot initialize an
+Account Portfolio or access Portal owner or Console operations. Platform Core
+still owns the current QQ Binding and active-user status; the Bot resolves that
+identity afresh before asking the membership owner.

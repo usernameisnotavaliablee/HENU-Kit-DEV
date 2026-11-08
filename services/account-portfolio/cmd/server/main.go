@@ -30,6 +30,19 @@ func main() {
 	quizCraftClientID := os.Getenv("ACCOUNT_PORTFOLIO_QUIZCRAFT_CLIENT_ID")
 	quizCraftKeyID := os.Getenv("ACCOUNT_PORTFOLIO_QUIZCRAFT_KEY_ID")
 	quizCraftSecret := os.Getenv("ACCOUNT_PORTFOLIO_QUIZCRAFT_SECRET")
+	botClientID := os.Getenv("ACCOUNT_PORTFOLIO_BOT_CLIENT_ID")
+	botKeyID := os.Getenv("ACCOUNT_PORTFOLIO_BOT_KEY_ID")
+	botSecret := os.Getenv("ACCOUNT_PORTFOLIO_BOT_SECRET")
+	var botKeys map[string]string
+	if botClientID != "" || botKeyID != "" || botSecret != "" {
+		if botClientID == "" || botKeyID == "" || botSecret == "" {
+			log.Fatal("Account Portfolio Bot reader configuration is incomplete")
+		}
+		if os.Getenv("ACCOUNT_PORTFOLIO_REQUIRE_STRONG_SECRET") == "1" && isPlaceholderSecret(botSecret) {
+			log.Fatal("Account Portfolio Bot reader secret is a deployment placeholder")
+		}
+		botKeys = map[string]string{botKeyID: botSecret}
+	}
 	pointCursorKey, err := pointCursorKeyFromEnv()
 	if err != nil {
 		log.Fatal(err)
@@ -84,6 +97,8 @@ func main() {
 		ConsoleKeys:       consoleKeys,
 		QuizCraftClientID: quizCraftClientID,
 		QuizCraftKeys:     quizCraftKeys,
+		BotClientID:       botClientID,
+		BotKeys:           botKeys,
 		PointCursorKey:    pointCursorKey,
 		PaymentProvider:   paymentProvider,
 	})

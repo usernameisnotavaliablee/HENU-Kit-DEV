@@ -293,6 +293,8 @@ func (h *Handler) Router() chi.Router {
 	// credentials and never fall back to the Portal API proxy. The exact routes
 	// are registered before the wildcard, and /posts/mine before /posts/{post_id}.
 	r.Post("/api/v1/food/posts", h.createFoodPost)
+	r.Put("/api/v1/food/posts/{post_id}", h.updateFoodPost)
+	r.Get("/api/v1/food/posts/{post_id}/edit", h.authorFoodPost)
 	r.Get("/api/v1/food/posts", h.listFoodPosts)
 	r.Get("/api/v1/food/posts/mine", h.myFoodPosts)
 	r.Get("/api/v1/food/posts/{post_id}", h.foodPostDetail)
@@ -1076,6 +1078,21 @@ func readGatewayPracticeCommandBody(r *http.Request) ([]byte, error) {
 	return raw, nil
 }
 
+// practiceSelfServiceReadActor authenticates reads of the user's own learning
+// data under ADR-0052. The actor is never selected by browser headers, query
+// parameters, or the anonymous Practice cookie. Core still verifies the actor
+// bound to the independent read credential before accessing owner data.
+func (h *Handler) practiceSelfServiceReadActor(r *http.Request) (string, error) {
+	value, err := h.readSession(r)
+	if err != nil {
+		return "", err
+	}
+	if !practice.ValidUUID(value.UserID) || strings.TrimSpace(value.UserID) != value.UserID || value.UserID == "00000000-0000-0000-0000-000000000000" {
+		return "", errors.New("invalid Portal Session actor")
+	}
+	return value.UserID, nil
+}
+
 // personalPracticeStats returns only the signed-in user's Core-derived
 // statistics. It intentionally has no mock or Portal API success fallback.
 func (h *Handler) personalPracticeStats(w http.ResponseWriter, r *http.Request) {
@@ -1084,16 +1101,12 @@ func (h *Handler) personalPracticeStats(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusServiceUnavailable, "practice statistics are not enabled", "学习统计暂时不可用，请稍后再试")
 		return
 	}
-	value, err := h.readSession(r)
+	actorUserID, err := h.practiceSelfServiceReadActor(r)
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "not authenticated", "登录已过期，请重新登录")
 		return
 	}
-	if err := h.platform.CheckPermission(r.Context(), value.ExchangeToken, practice.CatalogReadPermission); err != nil {
-		h.writePracticeReadPermissionError(w, r, err)
-		return
-	}
-	stats, err := h.quizCraft.PersonalStats(r.Context(), value.UserID, requestIDOf(w, r))
+	stats, err := h.quizCraft.PersonalStats(r.Context(), actorUserID, requestIDOf(w, r))
 	if err != nil {
 		switch {
 		case errors.Is(err, practice.ErrStatsUnauthorized):
@@ -1159,25 +1172,21 @@ func (h *Handler) getPracticeFeedbackStatus(w http.ResponseWriter, r *http.Reque
 }
 
 // favoritesRead runs the shared actor-bound favorites read skeleton: private
-// response headers, service gate, session, permission, then the typed read
-// and JSON write. It mirrors personalPracticeStats/getPracticeFeedbackStatus
-// but stays scoped to favorites so the main-line handlers remain untouched.
+// response headers, service gate, verified Portal Session actor, then the typed
+// owner read. ADR-0052 uses the same self-service policy as favorite writes;
+// this is not an operator RBAC read.
 func (h *Handler) favoritesRead(w http.ResponseWriter, r *http.Request, read func(userID, requestID string) (any, error)) {
 	setPrivateResponseHeaders(w)
 	if h.quizCraft == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "practice favorites are not enabled", "收藏暂时不可用，请稍后再试")
 		return
 	}
-	value, err := h.readSession(r)
+	actorUserID, err := h.practiceSelfServiceReadActor(r)
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "not authenticated", "登录已过期，请重新登录")
 		return
 	}
-	if err := h.platform.CheckPermission(r.Context(), value.ExchangeToken, practice.CatalogReadPermission); err != nil {
-		h.writePracticeReadPermissionError(w, r, err)
-		return
-	}
-	envelope, err := read(value.UserID, requestIDOf(w, r))
+	envelope, err := read(actorUserID, requestIDOf(w, r))
 	if err != nil {
 		writeError(w, r, http.StatusServiceUnavailable, "practice favorites are temporarily unavailable", "收藏暂时不可用，请稍后再试")
 		return
@@ -1230,7 +1239,7 @@ func (h *Handler) favoritesCommand(w http.ResponseWriter, r *http.Request, succe
 }
 
 // writePracticeReadPermissionError maps Platform Core permission outcomes for
-// actor-bound practice reads (stats, feedback status, favorites).
+// feedback-status permission checks. Self-service stats/favorites use ADR-0052.
 func (h *Handler) writePracticeReadPermissionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, platformcore.ErrUnauthorized):
@@ -1249,6 +1258,14 @@ func (h *Handler) writePracticeReadPermissionError(w http.ResponseWriter, r *htt
 // missing session is a 401, never an anonymous downgrade. The browser body is
 // re-signed byte-for-byte with the independent create credential.
 func (h *Handler) createFoodPost(w http.ResponseWriter, r *http.Request) {
+	h.saveFoodPost(w, r, false)
+}
+
+func (h *Handler) updateFoodPost(w http.ResponseWriter, r *http.Request) {
+	h.saveFoodPost(w, r, true)
+}
+
+func (h *Handler) saveFoodPost(w http.ResponseWriter, r *http.Request, update bool) {
 	setPrivateResponseHeaders(w)
 	value, err := h.readSession(r)
 	if err != nil {
@@ -1273,7 +1290,12 @@ func (h *Handler) createFoodPost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "food_post_invalid", "请求内容不完整，请检查后重试")
 		return
 	}
-	data, err := h.foodPosts.CreatePost(r.Context(), value.UserID, value.DisplayName, requestIDOf(w, r), idempotencyKey, raw)
+	var data json.RawMessage
+	if update {
+		data, err = h.foodPosts.UpdatePost(r.Context(), chi.URLParam(r, "post_id"), value.UserID, value.DisplayName, requestIDOf(w, r), idempotencyKey, raw)
+	} else {
+		data, err = h.foodPosts.CreatePost(r.Context(), value.UserID, value.DisplayName, requestIDOf(w, r), idempotencyKey, raw)
+	}
 	if err != nil {
 		h.writeFoodPostsFailure(w, r, err, foodPostCreateUnavailable)
 		return
@@ -1301,6 +1323,18 @@ func (h *Handler) myFoodPosts(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) authorFoodPost(w http.ResponseWriter, r *http.Request) {
+	setPrivateResponseHeaders(w)
+	value, err := h.readSession(r)
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not authenticated", "登录已过期，请重新登录")
+		return
+	}
+	h.foodPostsRead(w, r, func(ctx context.Context, requestID string) (json.RawMessage, error) {
+		return h.foodPosts.AuthorPost(ctx, chi.URLParam(r, "post_id"), value.UserID, requestID)
+	})
+}
+
 func (h *Handler) foodPostDetail(w http.ResponseWriter, r *http.Request) {
 	h.foodPostsRead(w, r, func(ctx context.Context, requestID string) (json.RawMessage, error) {
 		return h.foodPosts.Post(ctx, requestID, chi.URLParam(r, "post_id"))
@@ -1314,7 +1348,7 @@ func (h *Handler) foodPostImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, "food_posts_unavailable", foodPostsReadUnavailable)
 		return
 	}
-	image, err := h.foodPosts.PostImage(r.Context(), requestIDOf(w, r), chi.URLParam(r, "post_id"), chi.URLParam(r, "position"))
+	image, err := h.foodPosts.PostImage(r.Context(), requestIDOf(w, r), chi.URLParam(r, "post_id"), chi.URLParam(r, "position"), r.URL.RawQuery)
 	if err != nil {
 		h.writeFoodPostsFailure(w, r, err, foodPostsReadUnavailable)
 		return

@@ -1,7 +1,8 @@
-// Code generated from account-portfolio.yaml (SHA256 89b3e39ca41355a0ea11d4803e4e498c94fcae6609fc704baca8a39281bf55b9); DO NOT EDIT.
+// Code generated from account-portfolio.yaml (SHA256 8a8ca983bc02f5883523cbadcea4d4e2e78bfa68a5b3174b51c9dc1bccead6a5); DO NOT EDIT.
 package contract
 
 const (
+	BotMembershipRoute                  = "/api/v1/bot/membership-entitlement"
 	HealthRoute                         = "/healthz"
 	SummaryRoute                        = "/api/v1/account/summary"
 	PointsRoute                         = "/api/v1/account/points"
@@ -19,6 +20,8 @@ const (
 	ConsoleMembershipGrantsRoute        = "/api/v1/console/memberships/{user_id}/grants"
 	ConsoleMembershipRevocationsRoute   = "/api/v1/console/memberships/{user_id}/revocations"
 	ConsolePointAdjustmentsRoute        = "/api/v1/console/points/adjustments"
+	ConsoleOperationRoute               = "/api/v1/console/operations/{operation}/{idempotency_key}"
+	ConsoleTicketFactsRoute             = "/api/v1/console/tickets/facts"
 	ConsoleTicketsRoute                 = "/api/v1/console/tickets"
 	ConsoleTicketRoute                  = "/api/v1/console/tickets/{ticket_id}"
 	ConsoleTicketRepliesRoute           = "/api/v1/console/tickets/{ticket_id}/replies"

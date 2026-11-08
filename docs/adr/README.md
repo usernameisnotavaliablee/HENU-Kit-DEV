@@ -50,7 +50,9 @@
 44. [`0045-stateless-getwork-crawl-transport.md`](./0045-stateless-getwork-crawl-transport.md) — 启动时保留官方 MCP SDK 校验，远程 `crawl_jobs` 改用受限 stateless Streamable HTTP，避免并发 SDK session 打断 WSL SSH 隧道。
 
 45. [`0047-food-mcp-optional-kit-account.md`](./0047-food-mcp-optional-kit-account.md) — Accepted：Food MCP 从可信请求读取可选 Kit 身份，共享机器人使用签名上下文隔离投稿身份。
-46. [`0048-quizcraft-evidence-based-learning-reports.md`](./0048-quizcraft-evidence-based-learning-reports.md) — Proposed：QuizCraft 自有会员学习报告、真实证据＋LLM、审核讲解与异步任务；默认关闭。
+46. [`0048-materials-admin-resync.md`](./0048-materials-admin-resync.md) — 过期资料投递的 root 管理员恢复、共同锁与持久收敛边界。
+47. [`0049-food-author-edit-scoped-release.md`](./0049-food-author-edit-scoped-release.md) — Food 作者编辑自有投稿的受限发布授权。
+48. [`0050-quizcraft-evidence-based-learning-reports.md`](./0050-quizcraft-evidence-based-learning-reports.md) — Proposed：QuizCraft 自有会员学习报告、真实证据＋LLM、审核讲解与异步任务；默认关闭。
 
 ## 使用规则
 
