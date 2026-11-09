@@ -42,12 +42,12 @@ git rev-list --left-right --count d187164593521e4795ce4e9bcea347879ed86e0d...11b
 | P0 规格 | PLAN、执行规格、学习报告 ADR | ADR 仍 Proposed，待正式工程接受 |
 | P1 内容 | 盘点、格式校验、内容导入/审批接口 | 四门课 913 题均 `ready_for_learning_feedback=false`；待标签人工审核、已审讲解、来源使用核验、生产题目映射 |
 | P2 契约/数据 | API、生成物、迁移、隔离与清除 | 整合后重验生成一致性、迁移和消费方 |
-| P3 评价任务 | 模型适配、worker、自动调度 | 真实供应商调用、人工语义评测 |
+| P3 评价任务 | 模型适配、worker、自动调度、真实供应商调用（2026-11-09 对 api.deepseek.com `deepseek-flash` 的实调用经仓库适配器与校验器通过，可复现于 `learning_provider_drill_test.go`，数据为合成演练数据） | 真实账号端到端、人工语义评测 |
 | P4 会员闭环 | Gateway、Portal、报告针对性练习 | 真实账号与真实后端联合验收 |
 | P5 受控开放 | 健康检查、发布配置、关闭回退步骤 | 灰度观测、回退演练、发布授权 |
 
 - 内容证据：[候选盘点](products/quizcraft/generated/learning_feedback_inventory.json)、[审核规则](docs/development/quizcraft-learning-content.md)。候选题不是可上线题量。
-- 规格已据源码纠正供应商适配、任务执行、HTTP、界面及权益接线的旧描述；真实调用与人工验收仍未完成。
+- 规格已据源码纠正供应商适配、任务执行、HTTP、界面及权益接线的旧描述；真实供应商调用已于 2026-11-09 通过（合成数据演练），真实账号与人工验收仍未完成。
 - 发布镜像脚本烘焙浏览器报告入口为 `1`；Dockerfile、env 示例及 Compose 默认仍为 `0`。服务端开关需部署配置。
 - 未检查生产服务器；仓库配置不证明线上开放。本轮仅同步和记录，不执行生产开放、食评数据维护或人工审批。
 
