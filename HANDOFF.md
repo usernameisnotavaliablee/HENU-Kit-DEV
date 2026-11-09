@@ -61,7 +61,7 @@ git rev-list --left-right --count d187164593521e4795ce4e9bcea347879ed86e0d...11b
 - 2026-10-16 01:55 +08:00 刷新后固定：fork 基线 `d187164593521e4795ce4e9bcea347879ed86e0d`；Jerry 目标 `11bf9e656b1253caddbd60afc9e77f5a07a812e4`。
 - 承接 `codex/sync-jerry-main-20261016` 与 HANDOFF 摘要提交 `b97a1f3e`；helper 分支独有补丁不进入本次同步。
 - Portal 测试列表取双方并集；报告练习路由/返回语义与上游选对、选错、漏选反馈一并保留。
-- Food ADR 保留 `0047`；学习报告 ADR 改为 `0048`、仍为 Proposed。历史学习报告 ADR-0047 指改号前的报告决策，不是 Food 决策。
+- Food ADR 保留 `0047`；学习报告 ADR 最终编号为 `0060`（合并后上游已占 0048/0050）、仍为 Proposed。历史学习报告 ADR-0047/0048 指改号前的报告决策，不是 Food 决策。
 - Food MCP 的 create/mine 工具不再接收用户提供的身份参数，客户端须刷新 schema。共享 QQ/LangBot 部署还须插件工具、匹配的专用签名密钥与 `FOOD_MCP_REQUIRE_ACTOR_CONTEXT=true`；真实插件接入仍待验收。食评 SQL 保留为独立维护脚本，本次不执行。
 - 学习报告 API、授权、数据结构、开放开关及既有发布构建行为不变。
 

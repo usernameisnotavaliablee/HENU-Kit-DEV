@@ -38,21 +38,32 @@
 32. [`0032-food-owns-post-creation-and-reads.md`](./0032-food-owns-post-creation-and-reads.md) — Food 服务独立拥有 Food Post 创建与公开读，Portal Gateway 第三条默认只读代理例外与立即公开语义。
 33. [`0033-food-posts-mcp.md`](./0033-food-posts-mcp.md) — Food Post 投稿能力封装为远程 Streamable HTTP MCP 服务，调用方自报 actor，Food 仍是唯一数据与策略所有者。
 34. [`0034-career-resume-mcp.md`](./0034-career-resume-mcp.md) — 简历上传 AI 提取能力封装为远程 Streamable HTTP MCP 服务，6 行 actor 绑定签名，调用方自报 actor 且不校验会员，Career 仍是唯一数据与策略所有者。
-35. [`0036-portal-practice-read-path-owner-go-core.md`](./0036-portal-practice-read-path-owner-go-core.md) — Portal `/practice` 读路径收敛为 Gateway 精确路由 → QuizCraft Go core 契约读，portal-api 直读降级并移除（amends 0013/0018）。
-36. [`0037-library-legacy-adapter-removed.md`](./0037-library-legacy-adapter-removed.md) — Library 移除 Study Legacy API 适配层与 fail-closed 启动依赖，命令路由诚实 503，数据迁移（T1）后恢复自有目录数据（supersedes 0020）。
-37. [`0038-ranking-reuses-platform-identity.md`](./0038-ranking-reuses-platform-identity.md) — 排行身份复用平台 users.display_name：废除 Ranking Profile 机制，Gateway 经 platform-core display-names 批量接口实时解析，无显示名/游客渲染「游客x」稳定编号，system_avatar 哈希派生，对外永不出现 user_id（amends 0036）。
-38. [`0039-library-canonical-material-types-and-owner-only-activation.md`](./0039-library-canonical-material-types-and-owner-only-activation.md) — 对齐公开资料 canonical 类型、教材授权、OSS 证据与 Library-only 激活边界。
-39. [`0040-career-resume-suification-command.md`](./0040-career-resume-suification-command.md) — Portal Gateway 的单条可撤销 Career Resume Suification 命令、幂等重放与独立明文传输门禁。
-40. [`0041-root-owned-actions-release-extraction.md`](./0041-root-owned-actions-release-extraction.md) — Actions runtime 解包统一 root 所有权，并以显式历史 UID 审计接管一次健康回滚基线（不放宽 ADR-0030）。
-41. [`0042-getwork-mcp-as-career-job-source.md`](./0042-getwork-mcp-as-career-job-source.md) — 直接运行已授权且锁定版本的 getWork MCP；Career 启动时通过官方 SDK 校验协议、工具与来源，远程 `crawl_jobs` 传输按 ADR-0045 修订为受限 stateless 调用，并继续自有匹配、持久化和邮件链。
-42. [`0043-getwork-mcp-remote-execution-over-ssh.md`](./0043-getwork-mcp-remote-execution-over-ssh.md) — 浏览器型 getWork MCP 仅在常久在线 WSL2 执行，通过受限 SSH 隧道接入生产内网 relay。
-43. [`0044-actions-degraded-baseline-recovery.md`](./0044-actions-degraded-baseline-recovery.md) — 允许经显式双 SHA 授权的最新成功 current-main Actions 制品复用 ADR-0030 降级基线恢复契约。
-44. [`0045-stateless-getwork-crawl-transport.md`](./0045-stateless-getwork-crawl-transport.md) — 启动时保留官方 MCP SDK 校验，远程 `crawl_jobs` 改用受限 stateless Streamable HTTP，避免并发 SDK session 打断 WSL SSH 隧道。
-
-45. [`0047-food-mcp-optional-kit-account.md`](./0047-food-mcp-optional-kit-account.md) — Accepted：Food MCP 从可信请求读取可选 Kit 身份，共享机器人使用签名上下文隔离投稿身份。
-46. [`0048-materials-admin-resync.md`](./0048-materials-admin-resync.md) — 过期资料投递的 root 管理员恢复、共同锁与持久收敛边界。
-47. [`0049-food-author-edit-scoped-release.md`](./0049-food-author-edit-scoped-release.md) — Food 作者编辑自有投稿的受限发布授权。
-48. [`0060-quizcraft-evidence-based-learning-reports.md`](./0060-quizcraft-evidence-based-learning-reports.md) — Proposed：QuizCraft 自有会员学习报告、真实证据＋LLM、审核讲解与异步任务；默认关闭。
+35. [`0035-food-post-console-governance.md`](./0035-food-post-console-governance.md) — Food Post 发布后治理由 Console 运营负责。
+36. [`0036-portal-practice-read-path-owner-go-core.md`](./0036-portal-practice-read-path-owner-go-core.md) — Portal `/practice` 读路径收敛为 Gateway 精确路由 → QuizCraft Go core 契约读，portal-api 直读降级并移除（amends 0013/0018）。
+37. [`0037-library-legacy-adapter-removed.md`](./0037-library-legacy-adapter-removed.md) — Library 移除 Study Legacy API 适配层与 fail-closed 启动依赖，命令路由诚实 503，数据迁移（T1）后恢复自有目录数据（supersedes 0020）。
+38. [`0038-ranking-reuses-platform-identity.md`](./0038-ranking-reuses-platform-identity.md) — 排行身份复用平台 users.display_name：废除 Ranking Profile 机制，Gateway 经 platform-core display-names 批量接口实时解析，无显示名/游客渲染「游客x」稳定编号，system_avatar 哈希派生，对外永不出现 user_id（amends 0036）。
+39. [`0039-library-canonical-material-types-and-owner-only-activation.md`](./0039-library-canonical-material-types-and-owner-only-activation.md) — 对齐公开资料 canonical 类型、教材授权、OSS 证据与 Library-only 激活边界。
+40. [`0040-career-resume-suification-command.md`](./0040-career-resume-suification-command.md) — Portal Gateway 的单条可撤销 Career Resume Suification 命令、幂等重放与独立明文传输门禁。
+41. [`0041-root-owned-actions-release-extraction.md`](./0041-root-owned-actions-release-extraction.md) — Actions runtime 解包统一 root 所有权，并以显式历史 UID 审计接管一次健康回滚基线（不放宽 ADR-0030）。
+42. [`0042-getwork-mcp-as-career-job-source.md`](./0042-getwork-mcp-as-career-job-source.md) — 直接运行已授权且锁定版本的 getWork MCP；Career 启动时通过官方 SDK 校验协议、工具与来源，远程 `crawl_jobs` 传输按 ADR-0045 修订为受限 stateless 调用，并继续自有匹配、持久化和邮件链。
+43. [`0043-getwork-mcp-remote-execution-over-ssh.md`](./0043-getwork-mcp-remote-execution-over-ssh.md) — 浏览器型 getWork MCP 仅在常久在线 WSL2 执行，通过受限 SSH 隧道接入生产内网 relay。
+44. [`0044-actions-degraded-baseline-recovery.md`](./0044-actions-degraded-baseline-recovery.md) — 允许经显式双 SHA 授权的最新成功 current-main Actions 制品复用 ADR-0030 降级基线恢复契约。
+45. [`0045-stateless-getwork-crawl-transport.md`](./0045-stateless-getwork-crawl-transport.md) — 启动时保留官方 MCP SDK 校验，远程 `crawl_jobs` 改用受限 stateless Streamable HTTP，避免并发 SDK session 打断 WSL SSH 隧道。
+46. [`0046-qq-bot-account-binding.md`](./0046-qq-bot-account-binding.md) — Platform Core owns QQ Bot account bindings.
+47. [`0047-food-mcp-optional-kit-account.md`](./0047-food-mcp-optional-kit-account.md) — Accepted：Food MCP 从可信请求读取可选 Kit 身份，共享机器人使用签名上下文隔离投稿身份。
+48. [`0048-materials-admin-resync.md`](./0048-materials-admin-resync.md) — 过期资料投递的 root 管理员恢复、共同锁与持久收敛边界。
+49. [`0049-food-author-edit-scoped-release.md`](./0049-food-author-edit-scoped-release.md) — Food 作者编辑自有投稿的受限发布授权。
+50. [`0050-console-quizcraft-management.md`](./0050-console-quizcraft-management.md) — Console 对题库版本的有界管理桥接，默认关闭。
+51. [`0051-practice-scoped-release.md`](./0051-practice-scoped-release.md) — Practice 与其 Console 桥接作为固定 cohort 发布。
+52. [`0052-practice-self-service-read-authorization.md`](./0052-practice-self-service-read-authorization.md) — Practice 统计与收藏读认证 Portal Session actor。
+53. [`0053-portal-successor-release.md`](./0053-portal-successor-release.md) — Portal 在活跃的 Practice cohort 之上发布。
+54. [`0054-consecutive-portal-releases.md`](./0054-consecutive-portal-releases.md) — 同一 Practice cohort 上的连续 Portal 发布。
+55. [`0055-portal-membership-checkpoint.md`](./0055-portal-membership-checkpoint.md) — 会员检查点之后的 Portal 发布。
+56. [`0056-automatic-actions-release-policy.md`](./0056-automatic-actions-release-policy.md) — 从成功 main 构建自动发布，opt-in 策略。
+57. [`0057-explicitly-disabled-career-job-source.md`](./0057-explicitly-disabled-career-job-source.md) — 求职来源被禁用期间保持 Career 可用。
+58. [`0058-reconcile-mixed-stack-before-automatic-releases.md`](./0058-reconcile-mixed-stack-before-automatic-releases.md) — 自动发布前先建立真实完整基线。
+59. [`0059-independent-materials-runtime-baseline.md`](./0059-independent-materials-runtime-baseline.md) — 栈迁移期间保留独立发布的资料运行时基线。
+60. [`0060-quizcraft-evidence-based-learning-reports.md`](./0060-quizcraft-evidence-based-learning-reports.md) — Proposed：QuizCraft 自有会员学习报告、真实证据＋LLM、审核讲解与异步任务；默认关闭。
 
 ## 使用规则
 
