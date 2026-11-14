@@ -478,8 +478,9 @@ func (stub *jointEntitlementStub) assertClean(t *testing.T) {
 	}
 }
 
-// jointPlatformStub answers the Gateway's per-request Platform Core permission
-// check. The real Core never sees it: it only gates the Gateway's member reads.
+// jointPlatformStub records calls to Platform Core permission checks. The
+// learning-report self-service reads must not call it; QuizCraft verifies the
+// Gateway's signed read permission and owner actor instead.
 type jointPlatformStub struct {
 	server     *httptest.Server
 	calls      atomic.Int32
@@ -870,7 +871,7 @@ func TestQuizCraftLearningReportMemberChainAcrossARealCore(t *testing.T) {
 		checks.ok(t, "Core asked the signed entitlement service for this member", entitlement.checkedFor(ids.chainUser) >= 2,
 			"checked = %d", entitlement.checkedFor(ids.chainUser))
 		platform.assertClean(t)
-		checks.eq(t, "member reads checked Portal permission", platform.calls.Load()-platformCallsBefore, int32(2))
+		checks.eq(t, "self-service learning reads skipped Platform permission checks", platform.calls.Load()-platformCallsBefore, int32(0))
 	})
 
 	t.Run("the dark gate answers an honest 503 without dependencies", func(t *testing.T) {

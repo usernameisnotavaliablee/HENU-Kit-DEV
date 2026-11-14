@@ -119,6 +119,26 @@ func (s *Service) QueueLearningReport(ctx context.Context, userID, bankID uuid.U
 	if err != nil {
 		return empty, false, err
 	}
+	tx, err := s.database.Begin(ctx)
+	if err != nil {
+		return empty, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	task, reused, err := s.queueLearningReportTx(ctx, tx, userID, bankID, cutoff, source, versions, evidence)
+	if err != nil {
+		return empty, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return empty, false, err
+	}
+	return task, reused, nil
+}
+
+func (s *Service) queueLearningReportTx(ctx context.Context, tx pgx.Tx, userID, bankID uuid.UUID, cutoff time.Time, source string, versions LearningJobVersions, evidence LearningEvidenceSnapshot) (contract.LearningReportTask, bool, error) {
+	empty := contract.LearningReportTask{}
+	if (source != "manual" && source != "automatic") || !validLearningJobVersions(versions) || cutoff.IsZero() || cutoff.After(time.Now().Add(time.Minute)) {
+		return empty, false, ErrLearningInvalidJob
+	}
 	snapshot := LearningJobSnapshot{Evidence: evidence, Versions: versions}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
@@ -131,11 +151,6 @@ func (s *Service) QueueLearningReport(ctx context.Context, userID, bankID uuid.U
 	if err != nil {
 		return empty, false, err
 	}
-	tx, err := s.database.Begin(ctx)
-	if err != nil {
-		return empty, false, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 	stored, err := lockLearningPreferences(ctx, tx, userID, bankID)
 	if err != nil {
 		return empty, false, err
@@ -218,9 +233,6 @@ func (s *Service) QueueLearningReport(ctx context.Context, userID, bankID uuid.U
 		if _, err := tx.Exec(ctx, `UPDATE quizcraft_learning_report_preferences SET next_due_at=clock_timestamp()+make_interval(days=>interval_days),updated_at=clock_timestamp() WHERE user_id=$1 AND bank_id=$2`, userID, bankID); err != nil {
 			return empty, false, err
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return empty, false, err
 	}
 	return task, reused, nil
 }

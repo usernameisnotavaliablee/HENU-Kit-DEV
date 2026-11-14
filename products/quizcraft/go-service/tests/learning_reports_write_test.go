@@ -155,9 +155,42 @@ func TestLearningReportPreferencesWriteIsValidatedAndIdempotent(t *testing.T) {
 	if status, respBody, _ := sendPortalPracticeCommand(t, conflict); status != http.StatusConflict || !bytes.Contains(respBody, []byte(`"code":"idempotency_conflict"`)) {
 		t.Fatalf("same key with another body = %d %s", status, respBody)
 	}
+	var stillEnabled bool
+	if err := pool.QueryRow(ctx, `SELECT enabled FROM quizcraft_learning_report_preferences WHERE user_id=$1 AND bank_id=$2`, owner, bankID).Scan(&stillEnabled); err != nil || !stillEnabled {
+		t.Fatalf("conflicting request changed enabled preference: enabled=%t err=%v", stillEnabled, err)
+	}
+	var afterConflict int64
+	if err := pool.QueryRow(ctx, `SELECT revision FROM quizcraft_learning_report_preferences WHERE user_id=$1 AND bank_id=$2`, owner, bankID).Scan(&afterConflict); err != nil || afterConflict != revision {
+		t.Fatalf("conflicting request changed revision: got=%d want=%d err=%v", afterConflict, revision, err)
+	}
 	missingKey := newPortalPracticeCommandRequest(t, http.MethodPut, server.URL, path, body, owner.String(), "")
 	if status, respBody, _ := sendPortalPracticeCommand(t, missingKey); status != http.StatusBadRequest {
 		t.Fatalf("missing idempotency key = %d %s", status, respBody)
+	}
+}
+
+func TestLearningReportPreferenceIdempotencyIsCourseScoped(t *testing.T) {
+	ctx := context.Background()
+	pool, _, owner, bankID, versions := newLearningLeaseTest(t, "learning-write-prefs-course-scope")
+	secondBank := importPracticeBank(t, pool, "learning-write-prefs-course-scope-second")
+	installLearningTestContent(t, pool, secondBank)
+	secondBankID := uuid.MustParse(secondBank.BankID)
+	allowedClient, _ := learningRunnerClient(t, func(int32) (bool, int) { return true, http.StatusOK })
+	server := newLearningWriteHandler(t, pool, allowedClient, versions, false)
+	body := learningPreferencesBody(true, true)
+	key := "learning-prefs-same-key-course-0001"
+
+	first := newPortalPracticeCommandRequest(t, http.MethodPut, server.URL, learningReportPath("", bankID.String())+"/preferences", body, owner.String(), key)
+	if status, response, _ := sendPortalPracticeCommand(t, first); status != http.StatusOK {
+		t.Fatalf("first course preference update = %d %s", status, response)
+	}
+	second := newPortalPracticeCommandRequest(t, http.MethodPut, server.URL, learningReportPath("", secondBankID.String())+"/preferences", body, owner.String(), key)
+	if status, response, _ := sendPortalPracticeCommand(t, second); status != http.StatusConflict || !bytes.Contains(response, []byte(`"code":"idempotency_conflict"`)) {
+		t.Fatalf("same key across courses = %d %s", status, response)
+	}
+	var preferences int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM quizcraft_learning_report_preferences WHERE user_id=$1 AND bank_id=$2`, owner, secondBankID).Scan(&preferences); err != nil || preferences != 0 {
+		t.Fatalf("cross-course conflict changed second course: rows=%d err=%v", preferences, err)
 	}
 }
 
@@ -201,6 +234,34 @@ func TestLearningReportManualRequestQueuesOnceAndReusesWork(t *testing.T) {
 	}
 }
 
+func TestLearningReportManualRequestReplayAfterPreferenceChangeDoesNotQueueAgain(t *testing.T) {
+	ctx := context.Background()
+	pool, service, owner, bankID, versions := newLearningLeaseTest(t, "learning-write-request-replay")
+	allowedClient, _ := learningRunnerClient(t, func(int32) (bool, int) { return true, http.StatusOK })
+	server := newLearningWriteHandler(t, pool, allowedClient, versions, false)
+	path := learningReportPath("", bankID.String())
+	key := "learning-request-preference-change-0001"
+
+	first := newPortalPracticeCommandRequest(t, http.MethodPost, server.URL, path, nil, owner.String(), key)
+	firstStatus, firstBody, _ := sendPortalPracticeCommand(t, first)
+	if firstStatus != http.StatusAccepted {
+		t.Fatalf("first manual request = %d %s", firstStatus, firstBody)
+	}
+	if _, err := service.UpdateLearningReportPreferences(ctx, owner, bankID, contract.LearningReportPreferencesUpdate{Enabled: true, ExternalAnalysisConsent: true, IntervalDays: 7, Goal: "exam_review", ChapterIds: []string{}}); err != nil {
+		t.Fatalf("change preferences = %v", err)
+	}
+
+	replay := newPortalPracticeCommandRequest(t, http.MethodPost, server.URL, path, nil, owner.String(), key)
+	replayStatus, replayBody, _ := sendPortalPracticeCommand(t, replay)
+	if replayStatus != firstStatus || !bytes.Equal(firstBody, replayBody) {
+		t.Fatalf("replay = %d %s, want original %d %s", replayStatus, replayBody, firstStatus, firstBody)
+	}
+	var jobs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM quizcraft_learning_report_jobs WHERE user_id=$1 AND bank_id=$2`, owner, bankID).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("replay after evidence change queued another task: jobs=%d err=%v", jobs, err)
+	}
+}
+
 func TestLearningReportClearIsOwnerScopedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	pool, service, owner, bankID, versions := newLearningLeaseTest(t, "learning-write-clear")
@@ -232,14 +293,18 @@ func TestLearningReportClearIsOwnerScopedAndIdempotent(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM quizcraft_learning_reports WHERE user_id=$1 AND bank_id=$2`, other, bankID).Scan(&remaining); err != nil || remaining == 0 {
 		t.Fatalf("another owner's report must survive: %d %v", remaining, err)
 	}
+	if _, err := service.UpdateLearningReportPreferences(ctx, owner, bankID, contract.LearningReportPreferencesUpdate{Enabled: true, ExternalAnalysisConsent: true, IntervalDays: 7, Goal: "follow_course", ChapterIds: []string{}}); err != nil {
+		t.Fatalf("re-enable after clear = %v", err)
+	}
+	publishLearningTestReport(t, service, owner, bankID, versions)
 	replay := newPortalPracticeCommandRequest(t, http.MethodDelete, server.URL, path, nil, owner.String(), "learning-clear-owner-0001")
 	replayStatus, replayBody, _ := sendPortalPracticeCommand(t, replay)
 	if replayStatus != http.StatusOK || !bytes.Equal(clearBody, replayBody) {
 		t.Fatalf("clear replay must return the stored response: %d %s", replayStatus, replayBody)
 	}
-	// The owner's derived data stays gone after a replay.
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM quizcraft_learning_reports WHERE user_id=$1 AND bank_id=$2`, owner, bankID).Scan(&remaining); err != nil || remaining != 0 {
-		t.Fatalf("replay must not resurrect derived data: %d %v", remaining, err)
+	// Replaying an earlier clear returns its result without deleting newer data.
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM quizcraft_learning_reports WHERE user_id=$1 AND bank_id=$2 AND status<>'stale'`, owner, bankID).Scan(&remaining); err != nil || remaining != 1 {
+		t.Fatalf("replayed clear removed a later report: %d %v", remaining, err)
 	}
 }
 

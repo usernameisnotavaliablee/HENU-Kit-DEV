@@ -10,6 +10,7 @@ import { SIGNED_IN_SESSION, mockSignedInGateway } from "./support/gateway";
 
 const BANK_ID = "10ca9b18-c303-4b7a-ab14-1241e41b665a";
 const BANK_VERSION_ID = "11111111-1111-4111-8111-111111111111";
+const SECOND_BANK_ID = "5ca9b18c-303c-4b7a-ab14-1241e41b665b";
 const REPORT_ID = "9f8e7d6c-5b4a-4938-8271-6a5b4c3d2e1f";
 const TASK_ID = "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
@@ -305,6 +306,61 @@ test("会员从报告练习查看错答反馈，并返回当前课程报告", as
   expect(ordinarySessionCreates).toBe(0);
 });
 
+test("Final Review 题库题干可呈现并提交（答案未核验）", async ({ page }) => {
+  // Source: jry21223/HENU-Final-Review@4ead062d921515e65532b95ed3dcff1e08303753,
+  // 大学生心理健康教育/题库练习/大学生心理健康教育答案.txt. The repository
+  // records the provider's public-use authorization; the file warns answers may be wrong.
+  const question = {
+    question_id: "33333333-3333-4333-8333-333333333334",
+    question_version_id: "44444444-4444-4444-8444-444444444445",
+    type: "judge" as const,
+    chapter_id: "ch01",
+    chapter: "第一章节 1.1 何为心理健康",
+    content: "WHO认为健康不仅是没有疾病和身体的虚弱,而是一种身体上,心理上和社会上的完美状态。",
+  };
+  const finalReviewSessionId = "22222222-2222-4222-8222-222222222223";
+  await mockSignedInGateway(page);
+  await page.addInitScript((session) => {
+    window.sessionStorage.setItem(
+      `henukit.practice.session.v1:${session.session_id}`,
+      JSON.stringify(session)
+    );
+  }, {
+    session_id: finalReviewSessionId,
+    bank_id: BANK_ID,
+    bank_version_id: BANK_VERSION_ID,
+    mode: "random",
+    excluded_unavailable_count: 0,
+    questions: [question],
+  });
+  await page.route(`**/api/v1/practice/banks/${BANK_ID}/favorites`, (route) =>
+    route.fulfill({ json: { request_id: "req_synthetic_favorites", data: [] } })
+  );
+  await page.route(`**/api/v1/practice/sessions/${finalReviewSessionId}/answers`, (route) =>
+    route.fulfill({
+      json: {
+        request_id: "req_synthetic_answer",
+        data: {
+          question_id: question.question_id,
+          question_version_id: question.question_version_id,
+          correct: false,
+          replayed: false,
+          expected_answer: "未核验",
+          analysis: "仅用于验证答题反馈界面；未核验题库答案。",
+        },
+      },
+    })
+  );
+
+  await page.goto(`/practice/quiz?session_id=${finalReviewSessionId}`);
+  await expect(page.getByRole("heading", { name: question.content })).toBeVisible();
+  await expect(page.getByText("判断题")).toBeVisible();
+  await page.getByRole("button", { name: "错误", exact: true }).click();
+  await page.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(page.getByTestId("practice-verdict")).toBeVisible();
+  await expect(page.getByText("参考答案：未核验")).toBeVisible();
+});
+
 test("设置卡的授权说明与模型实际做的事一致", async ({ page }) => {
   await mockLearningReportGateway(page);
   await page.goto("/practice/reports");
@@ -349,6 +405,84 @@ test("保存设置会带着会员的选择写入", async ({ page }) => {
     external_analysis_consent: false,
     interval_days: 7,
   });
+});
+
+test("偏好重试 key 按课程隔离", async ({ page }) => {
+  await mockLearningReportGateway(page);
+  await page.route("**/api/v1/practice/catalog", (route) =>
+    route.fulfill({
+      json: {
+        ...catalog,
+        banks: [
+          ...catalog.banks,
+          {
+            bank_id: SECOND_BANK_ID,
+            bank_version_id: "21111111-1111-4111-8111-111111111112",
+            name: "线性代数",
+            question_count: 24,
+            available: true,
+            chapters: [{ id: "ch01", name: "矩阵" }],
+          },
+        ],
+      },
+    })
+  );
+
+  let firstKey = "";
+  let secondKey = "";
+  await page.route(
+    `**/api/v1/practice/banks/${BANK_ID}/learning-reports/preferences`,
+    async (route) => {
+      if (route.request().method() === "PUT") {
+        firstKey = route.request().headers()["idempotency-key"] ?? "";
+        await route.fulfill({
+          status: 503,
+          json: { error: "learning reports unavailable", message: "学习报告暂时不可用" },
+        });
+        return;
+      }
+      await route.fulfill({ json: preferences });
+    }
+  );
+  await page.route(
+    `**/api/v1/practice/banks/${SECOND_BANK_ID}/learning-reports/preferences`,
+    async (route) => {
+      if (route.request().method() === "PUT") {
+        secondKey = route.request().headers()["idempotency-key"] ?? "";
+        await route.fulfill({
+          json: {
+            ...preferences,
+            data: { ...preferences.data, bank_id: SECOND_BANK_ID },
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        json: {
+          ...preferences,
+          data: { ...preferences.data, bank_id: SECOND_BANK_ID },
+        },
+      });
+    }
+  );
+
+  await page.goto(`/practice/reports?bank_id=${BANK_ID}`);
+  await expect(page.getByTestId("practice-reports-settings")).toBeVisible();
+  await page.getByTestId("practice-reports-save").click();
+  await expect(page.getByTestId("practice-reports-command-error")).toBeVisible();
+  expect(firstKey).not.toBe("");
+
+  const secondPreferencesRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().endsWith(`/practice/banks/${SECOND_BANK_ID}/learning-reports/preferences`)
+  );
+  await page.getByTestId("practice-reports-bank").selectOption(SECOND_BANK_ID);
+  await secondPreferencesRead;
+  await expect(page.getByTestId("practice-reports-settings")).toBeVisible();
+  await page.getByTestId("practice-reports-save").click();
+  await expect.poll(() => secondKey).not.toBe("");
+  expect(secondKey).not.toBe(firstKey);
 });
 
 test("还没有报告时给出去处，而不是空面板", async ({ page }) => {

@@ -175,14 +175,15 @@ export function useLearningReportCommands(bankID: string | null) {
       input: LearningReportPreferencesUpdate
     ): Promise<LearningReportPreferences | null> => {
       if (!bankID) return null;
+      const preferenceScope = `preferences:${bankID}`;
       setCommand({ status: "working", action: "save" });
       try {
         const response = await updateLearningReportPreferences(
           bankID,
           input,
-          keys.obtain("preferences")
+          keys.obtain(preferenceScope)
         );
-        keys.clear("preferences");
+        keys.clear(preferenceScope);
         setCommand({ status: "idle" });
         return response.data;
       } catch (error) {

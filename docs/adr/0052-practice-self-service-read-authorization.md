@@ -3,13 +3,13 @@ status: accepted
 amends: 0013, 0021, 0036
 ---
 
-# Practice statistics and favorites reads authenticate the Portal Session actor
+# Practice and learning-report self-service reads authenticate the Portal Session actor
 
 The Portal lets a signed-in learner submit answers and favorite/unfavorite
 questions through the bounded, actor-signed owner commands in ADR-0018 and
-ADR-0021. Reading the same learner's statistics and favorite references must
-use that self-service identity boundary. These reads do not administer a bank
-or read another learner's data.
+ADR-0021. Reading the same learner's statistics, favorite references, and
+learning reports must use that self-service identity boundary. These reads do
+not administer a bank or read another learner's data.
 
 The Gateway previously sent `portal.practice.read` to Platform Core's
 `/api/v1/authorization/check` without its required structured Scope. Platform
@@ -28,6 +28,9 @@ request, distinct from the registered `quizcraft.workshop.*` operator permission
   - `GET /api/v1/practice/stats`
   - `GET /api/v1/practice/favorites`
   - `GET /api/v1/practice/banks/{bank_id}/favorites`
+  - `GET /api/v1/practice/banks/{bank_id}/learning-reports/preferences`
+  - `GET /api/v1/practice/banks/{bank_id}/learning-reports/latest`
+  - `GET /api/v1/practice/banks/{bank_id}/learning-reports/tasks/{task_id}`
 - The Gateway requires a valid AES-GCM Portal Session with an unexpired cookie
   payload and an unpadded, non-nil UUID actor. Missing, tampered, expired, or
   malformed sessions return `401` before any owner request. Browser headers,
@@ -38,6 +41,8 @@ request, distinct from the registered `quizcraft.workshop.*` operator permission
   with the independent QuizCraft read credential. QuizCraft still checks that
   service signature, timestamp, nonce, `portal.practice.read`, product Scope,
   and actor before reading that actor's own records.
+- Learning-report preferences do not require live membership; latest reports
+  and task progress retain QuizCraft's live lifetime-entitlement check.
 - Owner credential rejection, unavailability, or invalid responses fail closed;
   they do not become a fake empty collection, zero statistics, or a Portal API
   fallback. Internal owner authentication failures remain a service error,

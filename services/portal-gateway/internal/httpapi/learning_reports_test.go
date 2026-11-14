@@ -244,22 +244,57 @@ func TestLearningReportReadsFailClosedOnAnInvalidCoreShape(t *testing.T) {
 	}
 }
 
-func TestLearningReportReadsPassThroughThePlatformPermissionDecision(t *testing.T) {
-	platform := newLearningReportsPlatform(t, nil, http.StatusForbidden)
+func TestLearningReportReadsUseSessionActorWithoutPlatformPermission(t *testing.T) {
+	var platformCalls, coreCalls atomic.Int32
+	platform := newLearningReportsPlatform(t, &platformCalls, http.StatusForbidden)
 	defer platform.Close()
-	var coreCalls atomic.Int32
 	core := newLearningReportsCore(t, &coreCalls, func(writer http.ResponseWriter, request *http.Request) {
-		t.Fatal("Core must not be called without a live Portal permission")
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/api/v1/portal/practice/banks/" + learningReportBankID + "/learning-reports/preferences":
+			_, _ = writer.Write([]byte(`{"request_id":"req_gateway_learning","data":{"enabled":false,"interval_days":7,"goal":"follow_course","chapter_ids":[],"external_analysis_consent":false,"bank_id":"` + learningReportBankID + `","revision":0}}`))
+		case "/api/v1/portal/practice/banks/" + learningReportBankID + "/learning-reports/latest":
+			_, _ = writer.Write([]byte(learningReportBody))
+		case "/api/v1/portal/practice/banks/" + learningReportBankID + "/learning-reports/tasks/" + learningReportTaskID:
+			_, _ = writer.Write([]byte(`{"request_id":"req_gateway_learning","data":{"task_id":"` + learningReportTaskID + `","bank_id":"` + learningReportBankID + `","status":"queued","created_at":"2026-10-02T00:00:00Z"}}`))
+		default:
+			t.Fatalf("unexpected Core path %q", request.URL.Path)
+		}
 	})
 	defer core.Close()
 
 	handler := newLearningReportsHandler(t, platform.URL, core.URL, true, true)
-	response := getLearningReport(t, handler, sessionCookie(t, handler, learningReportUserID), learningReportsPath("/preferences"))
-	if response.Code != http.StatusForbidden {
-		t.Fatalf("forbidden preferences read = %d %s", response.Code, response.Body.String())
+	cookie := sessionCookie(t, handler, learningReportUserID)
+	for _, path := range []string{learningReportsPath("/preferences"), learningReportsPath("/latest"), learningReportsPath("/tasks/" + learningReportTaskID)} {
+		response := getLearningReport(t, handler, cookie, path)
+		if response.Code != http.StatusOK {
+			t.Fatalf("self-service read %s = %d %s", path, response.Code, response.Body.String())
+		}
+	}
+	if platformCalls.Load() != 0 {
+		t.Fatalf("self-service learning reads checked Platform permission %d times", platformCalls.Load())
+	}
+	if coreCalls.Load() != 3 {
+		t.Fatalf("QuizCraft Core calls = %d, want 3", coreCalls.Load())
+	}
+}
+
+func TestLearningReportReadsRejectMalformedSessionBeforeCallingCore(t *testing.T) {
+	var coreCalls atomic.Int32
+	platform := newLearningReportsPlatform(t, nil, http.StatusOK)
+	defer platform.Close()
+	core := newLearningReportsCore(t, &coreCalls, func(writer http.ResponseWriter, request *http.Request) {
+		t.Fatal("Core must not be called for a malformed Portal Session actor")
+	})
+	defer core.Close()
+
+	handler := newLearningReportsHandler(t, platform.URL, core.URL, true, true)
+	response := getLearningReport(t, handler, sessionCookie(t, handler, "not-a-uuid"), learningReportsPath("/preferences"))
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("malformed Session actor = %d %s", response.Code, response.Body.String())
 	}
 	if coreCalls.Load() != 0 {
-		t.Fatalf("core calls = %d", coreCalls.Load())
+		t.Fatalf("Core calls = %d", coreCalls.Load())
 	}
 }
 

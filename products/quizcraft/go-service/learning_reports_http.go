@@ -2,6 +2,7 @@ package quizcraft
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -103,12 +104,8 @@ func (service *practiceHTTP) writeLearningWriteError(writer http.ResponseWriter,
 	}
 }
 
-// learningWriteRequest is one idempotent Portal command. Every domain write here
-// is idempotent by input, so the idempotency record is written after the write:
-// a replayed key re-runs an equivalent write and then returns the first stored
-// response instead of a second one. That keeps the domain write and the record
-// in one transaction each instead of holding a transaction across the domain
-// call.
+// learningWriteRequest is one idempotent Portal command. Its domain change and
+// replay record commit together, so a replay or conflict cannot repeat a write.
 type learningWriteRequest struct {
 	actorKey string
 	kind     string
@@ -124,15 +121,11 @@ func (service *practiceHTTP) beginLearningWrite(writer http.ResponseWriter, requ
 	return learningWriteRequest{actorKey: actorKey, kind: kind, key: key, hash: hash}, true
 }
 
-// finishLearningWrite records the response, or replays the stored one. A key
-// reused with another request body is a conflict and never overwrites the first
-// record.
-func (service *practiceHTTP) finishLearningWrite(writer http.ResponseWriter, request *http.Request, write learningWriteRequest, status int, payload any, resourceID uuid.UUID) {
-	body, err := json.Marshal(responseEnvelope{RequestID: requestID(), Data: payload})
-	if err != nil {
-		writeError(writer, http.StatusServiceUnavailable, "database_unavailable", "QuizCraft is temporarily unavailable")
-		return
-	}
+type learningWriteOperation func(context.Context, pgx.Tx) (int, any, uuid.UUID, error)
+
+// runLearningWrite checks the key before applying its domain operation, then
+// commits the domain rows and replay response atomically.
+func (service *practiceHTTP) runLearningWrite(writer http.ResponseWriter, request *http.Request, write learningWriteRequest, operation learningWriteOperation) {
 	ctx := request.Context()
 	tx, err := service.database.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -156,6 +149,16 @@ func (service *practiceHTTP) finishLearningWrite(writer http.ResponseWriter, req
 	}
 	if found {
 		writeRawJSON(writer, storedStatus, storedBody)
+		return
+	}
+	status, payload, resourceID, err := operation(ctx, tx)
+	if err != nil {
+		service.writeLearningWriteError(writer, err)
+		return
+	}
+	body, err := json.Marshal(responseEnvelope{RequestID: requestID(), Data: payload})
+	if err != nil {
+		writeError(writer, http.StatusServiceUnavailable, "database_unavailable", "QuizCraft is temporarily unavailable")
 		return
 	}
 	if err := storeIdempotency(ctx, queries, write.actorKey, write.kind, write.key, write.hash, status, body, resourceID); err != nil {
@@ -206,19 +209,30 @@ func (service *practiceHTTP) portalUpdateLearningReportPreferences(writer http.R
 		writeError(writer, http.StatusBadRequest, "invalid_learning_request", "the preferences payload is invalid")
 		return
 	}
-	write, ok := service.beginLearningWrite(writer, request, actor.key, "update_learning_report_preferences", hashCanonical(raw))
+	chapters, err := normalizeLearningPreferences(input)
+	if err != nil {
+		service.writeLearningWriteError(writer, err)
+		return
+	}
+	hashInput, err := json.Marshal(struct {
+		BankID      uuid.UUID       `json:"bank_id"`
+		Preferences json.RawMessage `json:"preferences"`
+	}{BankID: bankID, Preferences: raw})
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_learning_request", "the preferences payload is invalid")
+		return
+	}
+	write, ok := service.beginLearningWrite(writer, request, actor.key, "update_learning_report_preferences", hashCanonical(hashInput))
 	if !ok {
 		return
 	}
 	if input.Enabled && !service.requireLearningLifetime(writer, request, *actor.userID) {
 		return
 	}
-	preferences, err := service.learning().UpdateLearningReportPreferences(request.Context(), *actor.userID, bankID, input)
-	if err != nil {
-		service.writeLearningWriteError(writer, err)
-		return
-	}
-	service.finishLearningWrite(writer, request, write, http.StatusOK, preferences, bankID)
+	service.runLearningWrite(writer, request, write, func(ctx context.Context, tx pgx.Tx) (int, any, uuid.UUID, error) {
+		preferences, err := service.learning().updateLearningReportPreferencesTx(ctx, tx, *actor.userID, bankID, input, chapters)
+		return http.StatusOK, preferences, bankID, err
+	})
 }
 
 // portalRequestLearningReport queues one manual report. It never runs the model
@@ -244,16 +258,20 @@ func (service *practiceHTTP) portalRequestLearningReport(writer http.ResponseWri
 		writeError(writer, http.StatusServiceUnavailable, "learning_unavailable", "course feedback generation is not configured")
 		return
 	}
-	task, reused, err := service.learning().QueueLearningReport(request.Context(), *actor.userID, bankID, time.Now().UTC(), "manual", service.learningVersions)
+	cutoff := time.Now().UTC()
+	evidence, err := service.learning().BuildLearningEvidence(request.Context(), *actor.userID, bankID, cutoff)
 	if err != nil {
 		service.writeLearningWriteError(writer, err)
 		return
 	}
-	status := http.StatusAccepted
-	if reused || task.Status == "ready" {
-		status = http.StatusOK
-	}
-	service.finishLearningWrite(writer, request, write, status, task, task.TaskId)
+	service.runLearningWrite(writer, request, write, func(ctx context.Context, tx pgx.Tx) (int, any, uuid.UUID, error) {
+		task, reused, err := service.learning().queueLearningReportTx(ctx, tx, *actor.userID, bankID, cutoff, "manual", service.learningVersions, evidence)
+		status := http.StatusAccepted
+		if reused || task.Status == "ready" {
+			status = http.StatusOK
+		}
+		return status, task, task.TaskId, err
+	})
 }
 
 // portalClearLearningReports discards derived feedback and cancels outstanding
@@ -272,12 +290,10 @@ func (service *practiceHTTP) portalClearLearningReports(writer http.ResponseWrit
 	if !ok {
 		return
 	}
-	result, err := service.learning().ClearLearningReports(request.Context(), *actor.userID, bankID)
-	if err != nil {
-		service.writeLearningWriteError(writer, err)
-		return
-	}
-	service.finishLearningWrite(writer, request, write, http.StatusOK, result, bankID)
+	service.runLearningWrite(writer, request, write, func(ctx context.Context, tx pgx.Tx) (int, any, uuid.UUID, error) {
+		result, err := service.learning().clearLearningReportsTx(ctx, tx, *actor.userID, bankID)
+		return http.StatusOK, result, bankID, err
+	})
 }
 
 // requireLearningLifetime fails closed: a dependency error is a 503, never an

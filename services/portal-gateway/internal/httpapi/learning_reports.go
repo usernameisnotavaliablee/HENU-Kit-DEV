@@ -50,26 +50,22 @@ func (h *Handler) learningReportTask(w http.ResponseWriter, r *http.Request) {
 }
 
 // learningReportRead is the shared actor-bound read path for learning reports.
-// It mirrors the favorites read: no guest downgrade, Platform Core permission
-// checked per request, dependency failures fail closed. Unlike the other
-// actor-bound reads it preserves a Core 404, because "no report yet" is a real
-// member state the surface has to show.
+// It uses the verified Portal Session like other self-service reads, without a
+// Platform Core role check: portal.practice.read is the Gateway-to-QuizCraft
+// service permission, not a learner grant. Unlike generic actor-bound reads it
+// preserves a Core 404, because "no report yet" is a real member state.
 func (h *Handler) learningReportRead(w http.ResponseWriter, r *http.Request, read func(userID, requestID string) (any, error)) {
 	setPrivateResponseHeaders(w)
 	if !h.learningReportsEnabled || h.quizCraft == nil {
 		writeError(w, r, http.StatusServiceUnavailable, "practice learning reports are not enabled", "学习报告暂时不可用，请稍后再试")
 		return
 	}
-	value, err := h.readSession(r)
+	actorUserID, err := h.practiceSelfServiceReadActor(r)
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "not authenticated", "登录已过期，请重新登录")
 		return
 	}
-	if err := h.platform.CheckPermission(r.Context(), value.ExchangeToken, practice.CatalogReadPermission); err != nil {
-		h.writePracticeReadPermissionError(w, r, err)
-		return
-	}
-	envelope, err := read(value.UserID, requestIDOf(w, r))
+	envelope, err := read(actorUserID, requestIDOf(w, r))
 	if err != nil {
 		if errors.Is(err, practice.ErrLearningReportNotFound) {
 			writeError(w, r, http.StatusNotFound, "learning report not found", "暂时没有可查看的学习报告")

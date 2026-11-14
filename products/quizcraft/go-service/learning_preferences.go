@@ -97,21 +97,40 @@ func lockLearningPreferences(ctx context.Context, tx pgx.Tx, userID, bankID uuid
 // UpdateLearningReportPreferences requires live membership at the caller when
 // enabling. Disabling remains available to the verified owner after revocation.
 func (s *Service) UpdateLearningReportPreferences(ctx context.Context, userID, bankID uuid.UUID, input contract.LearningReportPreferencesUpdate) (contract.LearningReportPreferences, error) {
-	if input.IntervalDays < 1 || input.IntervalDays > 30 || !input.Goal.Valid() || len(input.ChapterIds) > 50 || (input.Enabled && !input.ExternalAnalysisConsent) {
-		return contract.LearningReportPreferences{}, ErrLearningInvalidPreferences
-	}
-	chapters := append([]string{}, input.ChapterIds...)
-	sort.Strings(chapters)
-	for i, id := range chapters {
-		if !learningText(id, 160) || strings.TrimSpace(id) != id || (i > 0 && chapters[i-1] == id) {
-			return contract.LearningReportPreferences{}, ErrLearningInvalidPreferences
-		}
+	chapters, err := normalizeLearningPreferences(input)
+	if err != nil {
+		return contract.LearningReportPreferences{}, err
 	}
 	tx, err := s.database.Begin(ctx)
 	if err != nil {
 		return contract.LearningReportPreferences{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	stored, err := s.updateLearningReportPreferencesTx(ctx, tx, userID, bankID, input, chapters)
+	if err != nil {
+		return contract.LearningReportPreferences{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return contract.LearningReportPreferences{}, err
+	}
+	return stored, nil
+}
+
+func normalizeLearningPreferences(input contract.LearningReportPreferencesUpdate) ([]string, error) {
+	if input.IntervalDays < 1 || input.IntervalDays > 30 || !input.Goal.Valid() || len(input.ChapterIds) > 50 || (input.Enabled && !input.ExternalAnalysisConsent) {
+		return nil, ErrLearningInvalidPreferences
+	}
+	chapters := append([]string{}, input.ChapterIds...)
+	sort.Strings(chapters)
+	for i, id := range chapters {
+		if !learningText(id, 160) || strings.TrimSpace(id) != id || (i > 0 && chapters[i-1] == id) {
+			return nil, ErrLearningInvalidPreferences
+		}
+	}
+	return chapters, nil
+}
+
+func (s *Service) updateLearningReportPreferencesTx(ctx context.Context, tx pgx.Tx, userID, bankID uuid.UUID, input contract.LearningReportPreferencesUpdate, chapters []string) (contract.LearningReportPreferences, error) {
 	old, err := lockLearningPreferences(ctx, tx, userID, bankID)
 	if err != nil {
 		return contract.LearningReportPreferences{}, err
@@ -130,9 +149,6 @@ func (s *Service) UpdateLearningReportPreferences(ctx context.Context, userID, b
 	sort.Strings(previousChapters)
 	invalidate := old.Value.Enabled != input.Enabled || old.Value.ExternalAnalysisConsent != consent || old.Value.Goal != contract.LearningReportPreferencesGoal(input.Goal) || !slices.Equal(previousChapters, chapters) || old.ConsentVersion != consentVersion
 	if !invalidate && old.Value.IntervalDays == input.IntervalDays {
-		if err := tx.Commit(ctx); err != nil {
-			return contract.LearningReportPreferences{}, err
-		}
 		return old.Value, nil
 	}
 	raw, err := json.Marshal(chapters)
@@ -156,9 +172,6 @@ func (s *Service) UpdateLearningReportPreferences(ctx context.Context, userID, b
 		if _, err := tx.Exec(ctx, `UPDATE quizcraft_learning_reports SET status='stale' WHERE user_id=$1 AND bank_id=$2 AND status<>'stale'`, userID, bankID); err != nil {
 			return contract.LearningReportPreferences{}, err
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return contract.LearningReportPreferences{}, err
 	}
 	return stored.Value, nil
 }
@@ -207,6 +220,17 @@ func (s *Service) ClearLearningReports(ctx context.Context, userID, bankID uuid.
 		return contract.LearningReportClearResult{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	result, err := s.clearLearningReportsTx(ctx, tx, userID, bankID)
+	if err != nil {
+		return contract.LearningReportClearResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return contract.LearningReportClearResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Service) clearLearningReportsTx(ctx context.Context, tx pgx.Tx, userID, bankID uuid.UUID) (contract.LearningReportClearResult, error) {
 	if _, err := lockLearningPreferences(ctx, tx, userID, bankID); err != nil {
 		return contract.LearningReportClearResult{}, err
 	}
@@ -216,9 +240,6 @@ func (s *Service) ClearLearningReports(ctx context.Context, userID, bankID uuid.
 	}
 	// Reports cascade from their owning job. Original sessions/attempts are not touched.
 	if _, err := tx.Exec(ctx, `DELETE FROM quizcraft_learning_report_jobs WHERE user_id=$1 AND bank_id=$2`, userID, bankID); err != nil {
-		return contract.LearningReportClearResult{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return contract.LearningReportClearResult{}, err
 	}
 	return contract.LearningReportClearResult{Cleared: true, Revision: revision}, nil

@@ -24,6 +24,6 @@
 - **Platform Core → all products**: supplies identity, permission codes, scopes, sessions, mail infrastructure, audit, and Operations Inbox references.
 - **Portal Gateway → Account Portfolio**: forwards only a verified Portal Session actor through signed service requests; Account Portfolio remains the durable account-data owner.
 - **Portal Gateway → Career Opportunities**: forwards public catalog reads and verified Portal actors for member-owned career capabilities; Career Opportunities owns job and career data, while Account Portfolio remains the Membership Entitlement owner.
-- **Portal Gateway → QuizCraft**: ADR-0018 permits only dark, signed create-session and submit-answer commands; QuizCraft retains question, scoring, attempt, and anonymous-identity ownership.
+- **Portal Gateway → QuizCraft**: ADR-0018 governs dark, signed session and answer commands; ADR-0052 adds actor-bound self-service reads for statistics, favorites, and learning reports. QuizCraft retains question, attempt, and learning-data ownership.
 - **Notice, Library, QuizCraft, and Food → Console Gateway**: each remains the sole data owner and exposes versioned contracts.
 - **Study Legacy Admin → Study Legacy API**: remains physically separate from HENUKit Console during migration and retirement.
