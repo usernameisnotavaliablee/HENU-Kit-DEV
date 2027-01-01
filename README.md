@@ -1,3 +1,10 @@
+<a href="docs/README.md">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/assets/readme-banner-mobile.svg">
+    <img src="docs/assets/readme-banner.svg" alt="HENU Kit 校园工具箱 · 打开开发文档" width="100%">
+  </picture>
+</a>
+
 # HENU Kit Monorepo
 
 > 当前实际开发仓库为 `jry21223/HENU-Kit-DEV`，它由原 `final-review-platform` 演进而来；迁移完成并通过发布验收后，计划规范为 `jry21223/HENUKitDev`。现有公开仓库 `jry21223/HENU-Kit` 保持原名，不被替换。
